@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="ko" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>나의 할 일 - 플래너</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="/_sdk/data_sdk.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap" rel="stylesheet">
+  <style>
+        * { font-family: 'Noto Sans KR', sans-serif; box-sizing: border-box; }
+        
+        .custom-shadow { box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05); }
+        .pink-btn { transition: all 0.2s; }
+        .pink-btn:hover { transform: translateY(-1px); filter: brightness(1.1); }
+        
+        .todo-done { text-decoration: line-through; opacity: 0.5; }
+        
+        .fade-in { animation: fadeIn 0.4s ease-out; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        .delete-confirm { animation: shake 0.3s ease-in-out; }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-2px); }
+            75% { transform: translateX(2px); }
+        }
+
+        .bunny-animation { animation: hopAndBounce 2s ease-in-out infinite; }
+        @keyframes hopAndBounce {
+            0%, 100% { transform: translateY(0) scale(1); }
+            25% { transform: translateY(-15px) scale(1.05); }
+            50% { transform: translateY(0) scale(1); }
+            75% { transform: translateY(-8px) scale(1.02); }
+        }
+    </style>
+  <style>body { box-sizing: border-box; }</style>
+ </head>
+ <body class="h-full overflow-auto py-10 px-6" style="background-color: #fce7f3;">
+  <div class="max-w-md mx-auto relative">
+   <div class="text-center mb-8">
+    <div class="text-7xl mb-2 bunny-animation">
+     🐰
+    </div>
+    <h1 id="main-title" class="text-3xl font-bold" style="color: #4338ca;">나의 할 일</h1>
+    <p id="subtitle" class="mt-1 font-medium italic" style="color: #f472b6;">오늘도 화이팅! ✨</p>
+   </div>
+   <div id="dday-list" class="flex gap-4 overflow-x-auto pb-4 mb-6 no-scrollbar"></div>
+   <div class="mb-8 relative">
+    <h3 class="font-bold mb-3 flex items-center gap-2" style="color: #ec4899;"><span class="text-xl">📝</span> 할 일 목록</h3>
+    <div class="bg-white rounded-3xl p-3 shadow-sm border border-white flex items-center gap-2 mb-4"><input id="todo-input" type="text" class="flex-1 p-3 outline-none text-gray-700 placeholder-pink-200" placeholder="할 일을 입력하세요 🌸"> <button id="add-todo-btn" class="pink-btn text-white px-6 py-3 rounded-2xl font-bold" style="background-color: #ff85a1;">추가 ✨</button>
+    </div>
+   </div>
+   <div class="bg-white/70 rounded-[2.5rem] p-6 shadow-sm border border-white mb-10">
+    <div id="todo-items" class="space-y-4 mb-6 min-h-[100px]"></div>
+    <div class="px-2">
+     <div class="h-4 bg-white rounded-full overflow-hidden shadow-inner border border-pink-50">
+      <div id="progress-fill" class="h-full transition-all duration-500 shadow-lg" style="width: 0%; background-color: #f472b6;"></div>
+     </div>
+     <p id="progress-text" class="text-center text-sm mt-2" style="color: #ec4899;">0% 완료</p>
+    </div>
+   </div>
+   <div class="bg-white/60 p-6 rounded-[2.5rem] border border-white shadow-sm">
+    <h3 class="font-bold mb-4 flex items-center gap-2" style="color: #ec4899;"><span class="text-xl">🎀</span> 중요한 날</h3>
+    <div class="space-y-3">
+     <div class="flex gap-2"><input id="dday-title" type="text" class="flex-[2] p-4 rounded-2xl border-none outline-none shadow-inner bg-white/80" placeholder="무슨 날인가요? 💭"> <input id="dday-date" type="date" class="flex-1 p-4 rounded-2xl border-none outline-none shadow-inner bg-white/80 text-gray-500 text-sm">
+     </div><button id="add-dday-btn" class="pink-btn w-full text-white py-4 rounded-2xl font-bold" style="background-color: #ff85a1;"> D-Day 추가하기 🎀 </button>
+    </div>
+   </div>
+   <p class="text-center text-pink-300 text-xs mt-8">Made with 💕</p>
+  </div>
+  <div id="toast" class="fixed bottom-6 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white px-6 py-3 rounded-full text-sm opacity-0 transition-opacity duration-300 pointer-events-none">
+   메시지
+  </div>
+  <script>
+        const defaultConfig = {
+            main_title: '나의 할 일',
+            subtitle: '오늘도 화이팅! ✨',
+            background_color: '#fce7f3',
+            primary_color: '#ff85a1',
+            text_color: '#4338ca',
+            accent_color: '#ec4899',
+            surface_color: '#ffffff',
+            font_family: 'Noto Sans KR',
+            font_size: 16
+        };
+
+        let todos = [];
+        let ddays = [];
+        let deleteConfirmId = null;
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.style.opacity = '1';
+            setTimeout(() => { toast.style.opacity = '0'; }, 2000);
+        }
+
+        function calculateDday(dateStr) {
+            const target = new Date(dateStr);
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            target.setHours(0, 0, 0, 0);
+            const diff = Math.ceil((target - today) / (1000 * 60 * 60 * 24));
+            if (diff === 0) return 'D-Day';
+            if (diff > 0) return `D-${diff}`;
+            return `D+${Math.abs(diff)}`;
+        }
+
+        function renderDdays() {
+            const container = document.getElementById('dday-list');
+            const config = window.elementSdk?.config || defaultConfig;
+            
+            if (ddays.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center w-full py-4">
+                        <p class="text-pink-300 text-sm">아직 D-Day가 없어요 🎀</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = ddays.map(dday => {
+                const ddayText = calculateDday(dday.date);
+                const isConfirming = deleteConfirmId === dday.__backendId;
+                return `
+                    <div class="flex-shrink-0 p-5 rounded-3xl text-center min-w-[140px] fade-in shadow-sm relative group" 
+                         style="background-color: ${config.surface_color};" data-id="${dday.__backendId}">
+                        <div class="text-3xl font-bold mb-1" style="color: ${config.text_color};">${ddayText}</div>
+                        <div class="text-sm" style="color: ${config.accent_color};">${dday.title}</div>
+                        <div class="text-xs text-gray-400 mt-1">${dday.date}</div>
+                        ${isConfirming ? `
+                            <div class="absolute inset-0 bg-white/95 rounded-3xl flex flex-col items-center justify-center gap-2 delete-confirm">
+                                <p class="text-xs text-gray-600">삭제할까요?</p>
+                                <div class="flex gap-2">
+                                    <button onclick="confirmDeleteDday('${dday.__backendId}')" class="px-3 py-1 bg-red-400 text-white rounded-lg text-xs">삭제</button>
+                                    <button onclick="cancelDelete()" class="px-3 py-1 bg-gray-300 text-gray-700 rounded-lg text-xs">취소</button>
+                                </div>
+                            </div>
+                        ` : `
+                            <button onclick="requestDeleteDday('${dday.__backendId}')" 
+                                    class="absolute top-2 right-2 w-6 h-6 rounded-full bg-pink-100 text-pink-400 text-xs opacity-0 group-hover:opacity-100 transition-opacity">
+                                ✕
+                            </button>
+                        `}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderTodos() {
+            const container = document.getElementById('todo-items');
+            const config = window.elementSdk?.config || defaultConfig;
+            
+            if (todos.length === 0) {
+                container.innerHTML = `
+                    <div id="empty-view" class="text-center py-6">
+                        <span class="text-5xl block mb-2">🌷</span>
+                        <p class="text-pink-300 text-sm">아직 할 일이 없어요!<br>위에서 추가해보세요 💕</p>
+                    </div>
+                `;
+            } else {
+                container.innerHTML = todos.map(todo => {
+                    const isConfirming = deleteConfirmId === todo.__backendId;
+                    return `
+                        <div class="flex items-center gap-3 p-4 rounded-2xl fade-in relative ${todo.completed ? 'bg-pink-50/50' : ''}" 
+                             style="background-color: ${todo.completed ? '#fdf2f8' : config.surface_color};" data-id="${todo.__backendId}">
+                            <button onclick="toggleTodo('${todo.__backendId}')" 
+                                    class="w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all flex-shrink-0"
+                                    style="border-color: ${config.primary_color}; background-color: ${todo.completed ? config.primary_color : 'transparent'};">
+                                ${todo.completed ? '<span class="text-white text-sm">✓</span>' : ''}
+                            </button>
+                            <span class="flex-1 ${todo.completed ? 'todo-done' : ''}" style="color: ${config.text_color};">${todo.title}</span>
+                            ${isConfirming ? `
+                                <div class="flex gap-2 items-center">
+                                    <span class="text-xs text-gray-500">삭제?</span>
+                                    <button onclick="confirmDeleteTodo('${todo.__backendId}')" class="px-2 py-1 bg-red-400 text-white rounded-lg text-xs">확인</button>
+                                    <button onclick="cancelDelete()" class="px-2 py-1 bg-gray-300 text-gray-700 rounded-lg text-xs">취소</button>
+                                </div>
+                            ` : `
+                                <button onclick="requestDeleteTodo('${todo.__backendId}')" 
+                                        class="text-pink-300 hover:text-pink-500 transition-colors text-lg">
+                                    🗑️
+                                </button>
+                            `}
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            updateProgress();
+        }
+
+        function updateProgress() {
+            const config = window.elementSdk?.config || defaultConfig;
+            const total = todos.length;
+            const completed = todos.filter(t => t.completed).length;
+            const percent = total === 0 ? 0 : Math.round((completed / total) * 100);
+            
+            const progressFill = document.getElementById('progress-fill');
+            const progressText = document.getElementById('progress-text');
+            
+            progressFill.style.width = `${percent}%`;
+            progressFill.style.backgroundColor = config.accent_color;
+            progressText.textContent = `${percent}% 완료 (${completed}/${total})`;
+            progressText.style.color = config.accent_color;
+        }
+
+        async function addTodo() {
+            const input = document.getElementById('todo-input');
+            const title = input.value.trim();
+            if (!title) {
+                showToast('할 일을 입력해주세요 📝');
+                return;
+            }
+            
+            if (todos.length + ddays.length >= 999) {
+                showToast('저장 공간이 가득 찼어요! 🥲');
+                return;
+            }
+
+            const btn = document.getElementById('add-todo-btn');
+            btn.disabled = true;
+            btn.textContent = '추가 중...';
+
+            const result = await window.dataSdk.create({
+                type: 'todo',
+                title: title,
+                completed: false,
+                date: '',
+                createdAt: new Date().toISOString()
+            });
+
+            btn.disabled = false;
+            btn.textContent = '추가 ✨';
+
+            if (result.isOk) {
+                input.value = '';
+                showToast('할 일이 추가되었어요! 🌸');
+            } else {
+                showToast('추가에 실패했어요 😢');
+            }
+        }
+
+        async function addDday() {
+            const titleInput = document.getElementById('dday-title');
+            const dateInput = document.getElementById('dday-date');
+            const title = titleInput.value.trim();
+            const date = dateInput.value;
+
+            if (!title || !date) {
+                showToast('제목과 날짜를 모두 입력해주세요 🎀');
+                return;
+            }
+
+            if (todos.length + ddays.length >= 999) {
+                showToast('저장 공간이 가득 찼어요! 🥲');
+                return;
+            }
+
+            const btn = document.getElementById('add-dday-btn');
+            btn.disabled = true;
+            btn.textContent = '추가 중...';
+
+            const result = await window.dataSdk.create({
+                type: 'dday',
+                title: title,
+                completed: false,
+                date: date,
+                createdAt: new Date().toISOString()
+            });
+
+            btn.disabled = false;
+            btn.textContent = 'D-Day 추가하기 🎀';
+
+            if (result.isOk) {
+                titleInput.value = '';
+                dateInput.value = '';
+                showToast('D-Day가 추가되었어요! 🎉');
+            } else {
+                showToast('추가에 실패했어요 😢');
+            }
+        }
+
+        async function toggleTodo(id) {
+            const todo = todos.find(t => t.__backendId === id);
+            if (!todo) return;
+
+            const result = await window.dataSdk.update({
+                ...todo,
+                completed: !todo.completed
+            });
+
+            if (result.isOk) {
+                showToast(todo.completed ? '다시 해야겠네요! 💪' : '잘했어요! 🎉');
+            }
+        }
+
+        function requestDeleteTodo(id) {
+            deleteConfirmId = id;
+            renderTodos();
+            renderDdays();
+        }
+
+        function requestDeleteDday(id) {
+            deleteConfirmId = id;
+            renderTodos();
+            renderDdays();
+        }
+
+        function cancelDelete() {
+            deleteConfirmId = null;
+            renderTodos();
+            renderDdays();
+        }
+
+        async function confirmDeleteTodo(id) {
+            const todo = todos.find(t => t.__backendId === id);
+            if (!todo) return;
+
+            const result = await window.dataSdk.delete(todo);
+            deleteConfirmId = null;
+
+            if (result.isOk) {
+                showToast('삭제되었어요! 🗑️');
+            } else {
+                showToast('삭제에 실패했어요 😢');
+            }
+        }
+
+        async function confirmDeleteDday(id) {
+            const dday = ddays.find(d => d.__backendId === id);
+            if (!dday) return;
+
+            const result = await window.dataSdk.delete(dday);
+            deleteConfirmId = null;
+
+            if (result.isOk) {
+                showToast('D-Day가 삭제되었어요! 🎀');
+            } else {
+                showToast('삭제에 실패했어요 😢');
+            }
+        }
+
+        const dataHandler = {
+            onDataChanged(data) {
+                todos = data.filter(item => item.type === 'todo').sort((a, b) => 
+                    new Date(b.createdAt) - new Date(a.createdAt)
+                );
+                ddays = data.filter(item => item.type === 'dday').sort((a, b) => 
+                    new Date(a.date) - new Date(b.date)
+                );
+                renderTodos();
+                renderDdays();
+            }
+        };
+
+        function applyConfig(config) {
+            document.body.style.backgroundColor = config.background_color || defaultConfig.background_color;
+            
+            const mainTitle = document.getElementById('main-title');
+            const subtitle = document.getElementById('subtitle');
+            
+            mainTitle.textContent = config.main_title || defaultConfig.main_title;
+            mainTitle.style.color = config.text_color || defaultConfig.text_color;
+            
+            subtitle.textContent = config.subtitle || defaultConfig.subtitle;
+            subtitle.style.color = config.accent_color || defaultConfig.accent_color;
+            
+            const addTodoBtn = document.getElementById('add-todo-btn');
+            const addDdayBtn = document.getElementById('add-dday-btn');
+            addTodoBtn.style.backgroundColor = config.primary_color || defaultConfig.primary_color;
+            addDdayBtn.style.backgroundColor = config.primary_color || defaultConfig.primary_color;
+            
+            const fontFamily = config.font_family || defaultConfig.font_family;
+            document.body.style.fontFamily = `${fontFamily}, sans-serif`;
+            
+            renderTodos();
+            renderDdays();
+        }
+
+        window.elementSdk.init({
+            defaultConfig,
+            onConfigChange: async (config) => {
+                applyConfig(config);
+            },
+            mapToCapabilities: (config) => ({
+                recolorables: [
+                    {
+                        get: () => config.background_color || defaultConfig.background_color,
+                        set: (value) => { config.background_color = value; window.elementSdk.setConfig({ background_color: value }); }
+                    },
+                    {
+                        get: () => config.surface_color || defaultConfig.surface_color,
+                        set: (value) => { config.surface_color = value; window.elementSdk.setConfig({ surface_color: value }); }
+                    },
+                    {
+                        get: () => config.text_color || defaultConfig.text_color,
+                        set: (value) => { config.text_color = value; window.elementSdk.setConfig({ text_color: value }); }
+                    },
+                    {
+                        get: () => config.primary_color || defaultConfig.primary_color,
+                        set: (value) => { config.primary_color = value; window.elementSdk.setConfig({ primary_color: value }); }
+                    },
+                    {
+                        get: () => config.accent_color || defaultConfig.accent_color,
+                        set: (value) => { config.accent_color = value; window.elementSdk.setConfig({ accent_color: value }); }
+                    }
+                ],
+                borderables: [],
+                fontEditable: {
+                    get: () => config.font_family || defaultConfig.font_family,
+                    set: (value) => { config.font_family = value; window.elementSdk.setConfig({ font_family: value }); }
+                },
+                fontSizeable: {
+                    get: () => config.font_size || defaultConfig.font_size,
+                    set: (value) => { config.font_size = value; window.elementSdk.setConfig({ font_size: value }); }
+                }
+            }),
+            mapToEditPanelValues: (config) => new Map([
+                ['main_title', config.main_title || defaultConfig.main_title],
+                ['subtitle', config.subtitle || defaultConfig.subtitle]
+            ])
+        });
+
+        window.dataSdk.init(dataHandler);
+
+        document.getElementById('todo-input').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') addTodo();
+        });
+        document.getElementById('add-todo-btn').addEventListener('click', addTodo);
+        document.getElementById('add-dday-btn').addEventListener('click', addDday);
+    </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9d4efe8fa643eaa6',t:'MTc3MjI3MTk4Mi4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
